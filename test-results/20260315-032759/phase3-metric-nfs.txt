@@ -1,7 +1,0 @@
-[
-  "AMF",
-  "AUSF",
-  "SMF",
-  "UDM",
-  "UPF"
-]

@@ -1,9 +1,0 @@
-{
-  "score": 0.4,
-  "sources": [
-    "metrics"
-  ],
-  "metrics_present": true,
-  "logs_present": false,
-  "traces_ready": false
-}

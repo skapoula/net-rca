@@ -94,3 +94,6 @@ memgraph_data/
 # Runtime test artifacts and results (generated per run)
 artifacts/
 test-results/
+
+# CodeGraphContext per-repo KuzuDB graph (large binary, rebuildable)
+.codegraphcontext/

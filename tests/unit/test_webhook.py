@@ -369,6 +369,7 @@ class TestIncidentRoute:
     def test_complete_incident_returns_report(self, client: TestClient) -> None:
         """Manually seed a complete report and verify the endpoint returns it."""
         import time
+
         from triage_agent.api.webhook import _incident_store
 
         _incident_store["manual-001"] = {
@@ -388,6 +389,7 @@ class TestIncidentRoute:
 
     def test_failed_incident_returns_failed_status(self, client: TestClient) -> None:
         import time
+
         from triage_agent.api.webhook import _incident_store
 
         _incident_store["failed-001"] = {"ts": time.monotonic(), "data": {"error": "triage_failed"}}
@@ -398,6 +400,7 @@ class TestIncidentRoute:
 
 
 import time
+
 from triage_agent.api import webhook as webhook_module
 
 

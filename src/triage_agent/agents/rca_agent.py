@@ -128,18 +128,21 @@ List evidence_chain first, then apply the CONFIDENCE FORMULA to set confidence:
 
 
 def format_metrics_for_prompt(metrics: dict[str, Any] | None) -> str:
+    """Render metrics as compact JSON for prompt embedding."""
     if not metrics:
         return "No metrics available."
     return json.dumps(metrics, separators=(",", ":"))
 
 
 def format_logs_for_prompt(logs: dict[str, Any] | None) -> str:
+    """Render logs as compact JSON for prompt embedding."""
     if not logs:
         return "No logs available."
     return json.dumps(logs, separators=(",", ":"))
 
 
 def format_trace_deviations_for_prompt(deviations: dict[str, list[dict[str, Any]]] | None) -> str:
+    """Render UE trace deviations as compact JSON for prompt embedding."""
     if not deviations:
         return "No UE trace deviations available."
     return json.dumps(deviations, separators=(",", ":"))

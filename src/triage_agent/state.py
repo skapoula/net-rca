@@ -9,6 +9,8 @@ def _last_write(a: dict[str, str] | None, b: dict[str, str] | None) -> dict[str,
 
 
 class TriageState(TypedDict):
+    """Accumulated state passed between every agent in the triage pipeline."""
+
     # Input
     alert: dict[str, Any]  # Alertmanager webhook payload
 

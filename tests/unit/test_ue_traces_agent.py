@@ -11,7 +11,7 @@ Covers:
 """
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -333,18 +333,19 @@ class TestIngestTracesToMemgraph:
     """
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
-    def test_calls_ingest_for_each_trace(
+    def test_calls_batch_ingest_once_for_all_traces(
         self,
         mock_get_memgraph: MagicMock,
         contracted_traces: list[dict[str, Any]],
     ) -> None:
-        """Should call ingest_captured_trace once per trace."""
+        """Should write every trace in a single batch call, not one per trace."""
         mock_conn = MagicMock()
         mock_get_memgraph.return_value = mock_conn
 
         ingest_traces_to_memgraph(contracted_traces, "test-incident-001")
 
-        assert mock_conn.ingest_captured_trace.call_count == 2
+        assert mock_conn.ingest_captured_traces_batch.call_count == 1
+        assert len(mock_conn.ingest_captured_traces_batch.call_args.args[1]) == 2
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
     def test_passes_correct_params(
@@ -358,10 +359,10 @@ class TestIngestTracesToMemgraph:
 
         ingest_traces_to_memgraph(contracted_traces, "test-incident-001")
 
-        first_call = mock_conn.ingest_captured_trace.call_args_list[0]
-        assert first_call.args[0] == "test-incident-001"  # incident_id
-        assert first_call.args[1] == "001010123456789"  # imsi
-        assert isinstance(first_call.args[2], list)  # events
+        call = mock_conn.ingest_captured_traces_batch.call_args
+        assert call.args[0] == "test-incident-001"  # incident_id
+        assert call.args[1][0]["imsi"] == "001010123456789"
+        assert isinstance(call.args[1][0]["events"], list)
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
     def test_empty_traces_no_calls(
@@ -373,7 +374,7 @@ class TestIngestTracesToMemgraph:
 
         ingest_traces_to_memgraph([], "test-incident-001")
 
-        mock_conn.ingest_captured_trace.assert_not_called()
+        mock_conn.ingest_captured_traces_batch.assert_not_called()
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
     def test_memgraph_connection_failure_raises(
@@ -383,7 +384,9 @@ class TestIngestTracesToMemgraph:
     ) -> None:
         """Memgraph connection failure should propagate as exception."""
         mock_conn = MagicMock()
-        mock_conn.ingest_captured_trace.side_effect = ConnectionError("Memgraph unavailable")
+        mock_conn.ingest_captured_traces_batch.side_effect = ConnectionError(
+            "Memgraph unavailable"
+        )
         mock_get_memgraph.return_value = mock_conn
 
         with pytest.raises(ConnectionError):
@@ -404,16 +407,16 @@ class TestRunDeviationDetection:
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
     def test_returns_list(self, mock_get_memgraph: MagicMock) -> None:
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = [
-            {"imsi": "001010123456789"},
+        mock_conn.detect_deviations_batch.return_value = [
+            {
+                "imsi": "001010123456789",
+                "deviation_point": 9,
+                "expected": "Authentication/Security",
+                "actual": "Authentication failed",
+                "expected_nf": "AMF",
+                "actual_nf": "AMF",
+            },
         ]
-        mock_conn.detect_deviation.return_value = {
-            "deviation_point": 9,
-            "expected": "Authentication/Security",
-            "actual": "Authentication failed",
-            "expected_nf": "AMF",
-            "actual_nf": "AMF",
-        }
         mock_get_memgraph.return_value = mock_conn
 
         result = run_deviation_detection_for_dag("test-incident-001", "Registration_General")
@@ -423,13 +426,13 @@ class TestRunDeviationDetection:
     def test_returns_deviations_per_imsi(
         self, mock_get_memgraph: MagicMock
     ) -> None:
-        """Should return one deviation dict per IMSI that deviates."""
+        """Should return one deviation dict per IMSI that deviates.
+
+        The batch query returns a row only for a deviating IMSI, so a second,
+        conforming IMSI contributes no row.
+        """
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = [
-            {"imsi": "001010123456789"},
-            {"imsi": "001010987654321"},
-        ]
-        mock_conn.detect_deviation.side_effect = [
+        mock_conn.detect_deviations_batch.return_value = [
             {
                 "imsi": "001010123456789",
                 "deviation_point": 9,
@@ -438,7 +441,6 @@ class TestRunDeviationDetection:
                 "expected_nf": "AMF",
                 "actual_nf": "AMF",
             },
-            None,  # second IMSI has no deviation
         ]
         mock_get_memgraph.return_value = mock_conn
 
@@ -452,7 +454,7 @@ class TestRunDeviationDetection:
     ) -> None:
         """No captured traces should return empty deviation list."""
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = []
+        mock_conn.detect_deviations_batch.return_value = []
         mock_get_memgraph.return_value = mock_conn
 
         result = run_deviation_detection_for_dag("test-incident-001", "Registration_General")
@@ -464,7 +466,9 @@ class TestRunDeviationDetection:
     ) -> None:
         """Memgraph failure during detection should propagate."""
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.side_effect = ConnectionError("Memgraph unavailable")
+        mock_conn.detect_deviations_batch.side_effect = ConnectionError(
+            "Memgraph unavailable"
+        )
         mock_get_memgraph.return_value = mock_conn
 
         with pytest.raises(ConnectionError):
@@ -483,23 +487,28 @@ class TestUeTracesAgent:
     """
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
-    @patch("triage_agent.agents.ue_traces_agent.loki_query")
+    @patch("triage_agent.agents.ue_traces_agent._fetch_loki_logs_direct", new_callable=AsyncMock)
+    @patch(
+        "triage_agent.agents.ue_traces_agent._check_mcp_available",
+        new_callable=AsyncMock,
+        return_value=False,
+    )
     def test_updates_discovered_imsis(
         self,
-        mock_loki: MagicMock,
+        mock_mcp_available: AsyncMock,
+        mock_fetch_direct: AsyncMock,
         mock_get_memgraph: MagicMock,
         sample_initial_state: TriageState,
     ) -> None:
         """Should return discovered_imsis with found IMSIs."""
-        mock_loki.side_effect = [
+        mock_fetch_direct.side_effect = [
             # Discovery pass
             [{"timestamp": 0, "message": "Request from imsi-001010123456789", "pod": "amf-1", "level": "INFO"}],
             # Per-IMSI trace
             [{"timestamp": 0, "message": "trace event", "pod": "amf-1", "level": "INFO"}],
         ]
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = [{"imsi": "001010123456789"}]
-        mock_conn.detect_deviation.return_value = None
+        mock_conn.detect_deviations_batch.return_value = []
         mock_get_memgraph.return_value = mock_conn
 
         state = sample_initial_state
@@ -529,22 +538,27 @@ class TestUeTracesAgent:
         assert result["traces_ready"] is True
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
-    @patch("triage_agent.agents.ue_traces_agent.loki_query")
+    @patch("triage_agent.agents.ue_traces_agent._fetch_loki_logs_direct", new_callable=AsyncMock)
+    @patch(
+        "triage_agent.agents.ue_traces_agent._check_mcp_available",
+        new_callable=AsyncMock,
+        return_value=False,
+    )
     def test_sets_trace_deviations(
         self,
-        mock_loki: MagicMock,
+        mock_mcp_available: AsyncMock,
+        mock_fetch_direct: AsyncMock,
         mock_get_memgraph: MagicMock,
         sample_initial_state: TriageState,
         sample_trace_deviation: dict[str, Any],
     ) -> None:
         """Should return trace_deviations dict keyed by procedure name."""
-        mock_loki.side_effect = [
+        mock_fetch_direct.side_effect = [
             [{"timestamp": 0, "message": "imsi-001010123456789", "pod": "amf-1", "level": "INFO"}],
             [{"timestamp": 0, "message": "trace event", "pod": "amf-1", "level": "INFO"}],
         ]
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = [{"imsi": "001010123456789"}]
-        mock_conn.detect_deviation.return_value = sample_trace_deviation
+        mock_conn.detect_deviations_batch.return_value = [sample_trace_deviation]
         mock_get_memgraph.return_value = mock_conn
 
         state = sample_initial_state
@@ -673,22 +687,28 @@ class TestUeTracesAgentStateLogs:
     """Tests for IMSI discovery: always uses Loki query regardless of state.logs."""
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
-    @patch("triage_agent.agents.ue_traces_agent.loki_query")
+    @patch("triage_agent.agents.ue_traces_agent._fetch_loki_logs_direct", new_callable=AsyncMock)
+    @patch(
+        "triage_agent.agents.ue_traces_agent._check_mcp_available",
+        new_callable=AsyncMock,
+        return_value=False,
+    )
     def test_always_calls_loki_for_discovery(
         self,
-        mock_loki: MagicMock,
+        mock_mcp_available: AsyncMock,
+        mock_fetch_direct: AsyncMock,
         mock_get_memgraph: MagicMock,
         sample_initial_state: TriageState,
     ) -> None:
-        """loki_query is always called for IMSI discovery, even when state.logs is populated.
+        """Loki is always queried for IMSI discovery, even when state.logs is populated.
 
         ue_traces_agent runs in the same parallel superstep as logs_agent, so
         state.logs is not populated yet. Discovery always uses Loki.
         """
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = []
+        mock_conn.detect_deviations_batch.return_value = []
         mock_get_memgraph.return_value = mock_conn
-        mock_loki.return_value = []
+        mock_fetch_direct.return_value = []
 
         state = sample_initial_state
         state["dags"] = [{"name": "registration_general", "all_nfs": ["AMF"]}]
@@ -698,22 +718,28 @@ class TestUeTracesAgentStateLogs:
 
         ue_traces_agent(state)
 
-        # Discovery always calls loki_query regardless of state.logs content.
-        assert mock_loki.call_count >= 1
+        # Discovery always queries Loki regardless of state.logs content.
+        assert mock_fetch_direct.call_count >= 1
 
     @patch("triage_agent.agents.ue_traces_agent.get_memgraph")
-    @patch("triage_agent.agents.ue_traces_agent.loki_query")
+    @patch("triage_agent.agents.ue_traces_agent._fetch_loki_logs_direct", new_callable=AsyncMock)
+    @patch(
+        "triage_agent.agents.ue_traces_agent._check_mcp_available",
+        new_callable=AsyncMock,
+        return_value=False,
+    )
     def test_calls_loki_when_state_logs_empty(
         self,
-        mock_loki: MagicMock,
+        mock_mcp_available: AsyncMock,
+        mock_fetch_direct: AsyncMock,
         mock_get_memgraph: MagicMock,
         sample_initial_state: TriageState,
     ) -> None:
-        """loki_query is called for IMSI discovery when state.logs is empty."""
+        """Loki is queried for IMSI discovery when state.logs is empty."""
         mock_conn = MagicMock()
-        mock_conn.execute_cypher.return_value = []
+        mock_conn.detect_deviations_batch.return_value = []
         mock_get_memgraph.return_value = mock_conn
-        mock_loki.return_value = []
+        mock_fetch_direct.return_value = []
 
         state = sample_initial_state
         state["dags"] = [{"name": "registration_general", "all_nfs": ["AMF"]}]
@@ -721,4 +747,4 @@ class TestUeTracesAgentStateLogs:
 
         ue_traces_agent(state)
 
-        assert mock_loki.call_count >= 1
+        assert mock_fetch_direct.call_count >= 1

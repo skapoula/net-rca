@@ -1225,6 +1225,7 @@ class TestCompressNfLogsTruncation:
     def test_long_messages_are_truncated(self) -> None:
         """Messages longer than rca_log_max_message_chars are truncated."""
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
 
@@ -1239,6 +1240,7 @@ class TestCompressNfLogsTruncation:
 
     def test_short_messages_are_not_truncated(self) -> None:
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
 
@@ -1325,6 +1327,7 @@ class TestCompressNfLogsNoiseFilter:
     def test_dag_nf_bsf_noise_stripped(self) -> None:
         """BSF noise entries are stripped from DAG NFs too."""
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
 
@@ -1361,6 +1364,7 @@ class TestCompressNfLogsNoiseFilter:
     def test_non_dag_nf_bsf_noise_stripped(self) -> None:
         """BSF noise entries are stripped from non-DAG NFs."""
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
 
@@ -1397,6 +1401,7 @@ class TestCompressNfLogsNoiseFilter:
     def test_empty_noise_patterns_preserves_all_errors(self) -> None:
         """With empty log_noise_patterns, no entries are suppressed."""
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
 

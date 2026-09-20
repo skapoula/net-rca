@@ -673,8 +673,9 @@ class TestLogNoisePatterns:
 class TestArtifactsDirResolution:
     def test_relative_artifacts_dir_is_resolved_to_absolute(self) -> None:
         """A relative artifacts_dir must be converted to absolute at config load."""
-        from triage_agent.config import TriageAgentConfig
         from pathlib import Path
+
+        from triage_agent.config import TriageAgentConfig
         cfg = TriageAgentConfig(_env_file=None, artifacts_dir="artifacts")
         assert Path(cfg.artifacts_dir).is_absolute()
 

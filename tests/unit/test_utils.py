@@ -1,4 +1,3 @@
-import concurrent.futures
 import json
 import time
 from pathlib import Path
@@ -215,7 +214,8 @@ class TestSaveArtifactSingleton:
 
     def test_artifact_files_are_written(self, tmp_path: Any) -> None:
         """save_artifact writes the JSON file."""
-        import time, json
+        import json
+        import time
         utils_module.save_artifact("inc2", "test.json", {"key": "value"}, str(tmp_path))
         time.sleep(0.2)
         artifact = tmp_path / "inc2" / "test.json"

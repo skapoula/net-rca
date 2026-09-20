@@ -843,6 +843,7 @@ class TestCompressNfLogs:
 
     def test_messages_truncated_to_max_chars_for_dag_nf(self) -> None:
         from unittest.mock import patch
+
         from triage_agent.agents.logs_agent import compress_nf_logs
         from triage_agent.config import TriageAgentConfig
         long_msg = "x" * 5000

@@ -55,8 +55,17 @@ target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "UP", "ANN", "B", "C4", "SIM"]
-ignore = ["ANN101", "ANN102"]  # Missing type annotation for self/cls
+# D1xx/D4xx = docstrings on public API, required by master-code-style.md.
+select = ["E", "F", "I", "N", "W", "UP", "ANN", "B", "C4", "SIM", "D100", "D101", "D102", "D103", "D104", "D400", "D415"]
+# ANN401 bans typing.Any; the style rule requires annotations, not the absence of Any.
+# (ANN101/ANN102 were removed from ruff and ignoring them did nothing.)
+ignore = ["ANN401"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "D"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -67,4 +76,5 @@ warn_unused_ignores = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "-v --tb=short"
+addopts = "-v --tb=short --cov=src --cov-report=term-missing --cov-fail-under=80"
+# Coverage floor per master-testing.md. Measured 84% on 2026-09-20.
